@@ -2,82 +2,101 @@
 
 Andrew Yuan and Zain Magdon-Ismail · Friday, December 4, 2026, at 11 a.m. · MD 327
 
-**Research question.** Does a cheap Gaussian pilot improve patch matching enough to justify its cost in a grouped SVD denoiser? The interview checks your understanding of the project. Be ready to explain the design, what you have done so far, and how you will evaluate it. Label provisional choices and any preliminary results clearly.
+## The project in 30 seconds
 
-## 1. What the algorithm does
+We add noise to a clean color image and try to recover the clean image. To clean up a small square of pixels, we look for other squares that show the same pattern. We test whether looking for those matches in a lightly blurred copy works better than looking in the noisy image directly. In both versions, we take the selected pixels from the original noisy image and clean them with the same singular value decomposition (SVD) routine. We compare the resulting images and how long each version takes.
+
+## 1. Walk through one patch
+
+A **patch** is a small square crop of the image. A **reference patch** is the crop we're trying to find matches for. A **patch group** is the reference patch and the other crops selected because they look like it.
 
 ```mermaid
 flowchart TD
-    Y["Same noisy RGB image"] --> C["C: Match on noisy RGB"]
-    Y --> G["Gaussian pilot"]
-    G --> D["D: Match on the pilot"]
-    G --> E["E: Score the pilot alone"]
-    C --> P["Extract patches at the selected coordinates"]
-    D --> P
-    Y -->|"Original noisy pixel values"| P
-    P --> S["Stack RGB patches as columns and shrink singular values"]
-    S --> R["Put patches back and average overlaps"]
+    noisy["Original noisy image"] --> direct["Find matches in the noisy image"]
+    noisy --> blur["Make a lightly blurred copy"]
+    blur --> guided["Find matches in the blurred copy"]
+    direct --> extract["Take the selected patches from the original noisy image"]
+    guided --> extract
+    extract --> svd["Use SVD to clean each group"]
+    svd --> rebuild["Put patches back and average overlaps"]
 ```
 
-Start with a clean RGB image $X$ and generate $Y=X+\sigma Z$, where the entries of $Z$ are independent standard normals. On a $[0,1]$ image scale, noise SD 25 means $\sigma=25/255$. Feed the same realization to all methods, leave it unclipped during processing, and apply the common clipping policy before scoring.
+Imagine the reference patch crosses the left edge of a window. The patch right beside it might show only glass. A patch from a different window can be a better match if its wall-to-window edge falls in the same column inside the crop.
 
-For each reference patch, look for similar $p\times p$ RGB patches in a search window. Squared Euclidean matching sums squared differences over corresponding pixels and all three channels. **C measures distances on $Y$. D measures them on the Gaussian pilot.** Both use the selected coordinates to extract pixel values from $Y$. Each patch becomes one MATLAB column of length $d=3p^2$. A group with $K$ patches gives a $d\times K$ matrix. For example, $p=8$ and $K=16$ yield a $192\times16$ matrix. These sizes are illustrative.
+1. **Find matches.** Look at candidate patches in a window around the reference. For each candidate, subtract the red, green, and blue values at corresponding pixel positions, square the differences, and add them up. Pick the patches with the smallest scores. One version measures these differences in the original noisy image. The other measures them in a lightly blurred copy made with a Gaussian filter. The team plan calls that copy the *pilot*.
+2. **Build the matrix.** Take all the selected patches from the original noisy image. Turn each patch into one column by listing its red, green, and blue values in a consistent order. An $8\times8$ RGB patch has $8\cdot8\cdot3=192$ values. In this example, 16 patches make a $192\times16$ matrix. Each column is a patch, and each row is the same position and color channel across patches.
+3. **Clean the patches.** Use SVD to identify patterns shared across the columns. Reduce the influence of smaller components, rebuild the matrix, and reshape each column back into a color patch.
+4. **Rebuild the image.** Put each estimated patch back where it came from. When several estimates cover the same pixel, combine them by averaging with the agreed weights.
 
-After shrinkage, reshape each column to $p\times p\times3$, put it at its original coordinates, and average estimates covering each pixel. With shrinkage disabled, the result should recover $Y$ to roundoff wherever the total weight is positive. Check coverage at the borders. Give C and D the same matching image and verify that their selected coordinates and outputs agree. [MATLAB implementation map](../matlab/README.md)
+For a correctness check, turn off shrinkage. The reconstructed image should agree with the noisy input up to tiny rounding errors wherever a patch covers the pixel. Check that every pixel is covered, including at the borders. Giving both matching versions the same image to search should also give the same patch selections and reconstructed output. [MATLAB implementation map](../matlab/README.md)
 
-## 2. Why low rank helps and what shrinkage does
+## 2. What Zain's SVD routine does
 
-If every clean patch were the same nonzero vector $x$, the clean matrix would be $x\mathbf1^\top$, which has rank one. Real groups can share an edge or repeated texture with small variations, so a few singular components may capture much of the clean structure. The guide can suppress noise in distances. It can also blur features that distinguish patches, motivating the guide-width study.
+Write a noisy patch-group matrix as $M=U\operatorname{diag}(s_i)V^\top$. A column of $U$ is a pattern you could reshape into a color patch. The singular value $s_i$ gives that pattern's strength across the **whole group**. The entries of $V$ tell you how the pattern is used in each patch.
 
-Write the thin SVD of a noisy group as $M=U\operatorname{diag}(s_i)V^\top$. Each $u_i$ is a pattern in patch space, and $s_i v_i$ describes how strongly it appears across the group. Soft thresholding replaces $s_i$ with $\max(s_i-\tau,0)$ and reconstructs using the same singular vectors. Hard thresholding keeps surviving values at their original magnitudes. Too much shrinkage can erase detail and too little can leave noise.
+- **Why a few patterns might be enough.** If every clean patch were identical and nonzero, one pattern would describe the whole group. The matrix would have rank one. Real patches vary, but several crops of a similar edge may still be described well by a few patterns. A blurred matching image can make that edge easier to find through the noise. Too much blur can make different textures look alike.
+- **What shrinkage does.** It makes some singular values smaller before rebuilding the matrix with the same $U$ and $V$. For example, with *soft thresholding* at 5, singular values $(100,8,2)$ become $(95,3,0)$. In general, replace $s_i$ with $\max(s_i-\tau,0)$. *Hard thresholding* drops values below the cutoff and leaves the surviving values as they are. Smaller components can contain real detail, so too much shrinkage can remove texture.
+- **What to know about your implementation.** Be ready to name the rule you actually used, explain how you chose it, and say whether it changes with the noise level or matrix size. Two overlapping patches can contain the same noisy pixel. Matching also depends on the noisy image. A formula derived for independent noise in every matrix entry may need to be checked on your actual patch groups.
 
-Know the rule your team uses, how it depends on noise SD and matrix dimensions, and how you chose its parameters. Overlapping patches can reuse noisy pixels, and matching itself depends on the noise. These effects matter if your threshold is motivated by a model with independent noise entries in the patch matrix.
+## 3. What we compare and how we tell whether it worked
 
-## 3. What each comparison tells you
+| Method | What it tells us |
+| --- | --- |
+| Whole-channel SVD | How well SVD works when applied once to each full color channel |
+| Independent block SVD | What we gain by using small spatial blocks without searching for similar patches |
+| Grouped SVD with direct matching | How well the group-based method works when it finds matches in the noisy image |
+| Grouped SVD with matching after blurring | What changes when the same group-based method finds matches in a lightly blurred copy |
+| Blur alone | How the blurred copy scores as an image estimate by itself |
 
-| Method | Procedure | Question |
-| --- | --- | --- |
-| A | Global SVD on each RGB channel | How far does a whole-channel low-rank model get? |
-| B | Independent block SVD per channel | How much does local processing help without patch grouping? |
-| C | Grouped SVD with noisy-image matching | How does the shared denoiser perform without the pilot? |
-| D | Grouped SVD with pilot-image matching | What changes in quality and time when the pilot selects matches? |
-| E | Gaussian pilot alone | What does grouped SVD add beyond smoothing? |
+**Give both versions a fair comparison.** Start with a clean image $X$ and add noise to get $Y=X+\sigma Z$. Each entry of $Z$ is drawn independently from a standard normal distribution. For pixel values scaled to $[0,1]$, a noise standard deviation of 25 on the 0–255 scale means $\sigma=25/255$. Give every method the exact same noisy image for that test. Leave the input unclipped during processing and apply the same clipping rule before scoring. Choose settings on separate development images. The planned final test uses six images, noise standard deviations of 10, 25, and 50, and three random seeds, for 54 noisy inputs per method.
 
-**Quality.** PSNR is $10\log_{10}(L^2/\mathrm{MSE})$, with $L=1$ on the normalized scale and MSE averaged over RGB entries. For each image, noise level, and seed, measure $\mathrm{PSNR}_D-\mathrm{PSNR}_C$ and $t_D-t_C$. The plan calls for six held-out images, noise SDs of 10, 25 and 50 on the 0–255 scale, and three seeds, for 54 paired cases. Choose parameters on separate development images. Aligned crops help identify changes in edges, textures, and flat regions.
+**Check the final images.** For each noisy input, compare the two grouped methods on PSNR and runtime. PSNR is a quality score based on average squared error from the clean image. Higher is better. Its formula is $10\log_{10}(L^2/\mathrm{MSE})$, with $L=1$ for normalized pixels and the mean squared error taken across all RGB values. Use the same crop in both outputs to see how edges, textures, and flat areas changed.
 
-**Mechanism.** For the same reference locations, rebuild C and D groups from the clean image using the coordinates selected by each method. The relative best rank-$r$ Frobenius error follows from the Eckart–Young theorem:
+**Check whether the patch groups explain the result.** Take the locations that each method selected and look up the patches at those locations in the known clean image. For the same reference patches, ask how well the resulting groups can be described using the same number of SVD patterns. If the groups found after blurring lose less information when you keep only $r$ patterns, that supports the idea that blurring helped find better matches. PSNR tells you whether that advantage carried through to the final image.
+
+The technical name for this group measurement is **relative best rank-$r$ error**. The Eckart–Young theorem gives it from the clean group's singular values:
 
 $$
 e_r=\frac{\sqrt{\sum_{i>r}s_i^2}}{\sqrt{\sum_i s_i^2}}.
 $$
 
-Smaller $e_r$ for D means its clean groups are more compressible at that rank. Compare common ranks and specify a convention for zero-energy groups, for which this ratio is undefined. Clean images supply ground truth for diagnostics and scoring. A reduction in clean-group error and a change in PSNR answer different questions. [Experiment protocol](EXPERIMENT_PLAN.md)
+The top of the fraction measures what was left out. The bottom measures the size of the whole group. Use the same $r$ for both methods, and say how you handle an all-zero group, where the formula would divide by zero. [Experiment protocol](EXPERIMENT_PLAN.md)
 
-## 4. Complexity and timing
+## 4. Where the time goes
 
-Let $H,W$ be image dimensions, $b$ the baseline block width, $G$ the reference count, $N$ the candidate count per reference, and $r$ the retained rank.
+Both grouped methods search for neighbors, run an SVD for each group, and put the rebuilt patches back into the image. Matching after blurring also takes time to make the blurred copy. For a dense SVD, the leading cost depends on the full matrix size. Both methods use the same matrix sizes, even if one method finds groups that are better described by a few patterns. Keeping fewer patterns can save time **during reconstruction** if the implementation multiplies only the factors that survived.
 
-| Operation | Leading cost | Derivation |
+For the interview, know how much time went into blurring, matching, SVD, and reconstruction. Leave file loading, adding noise, scoring, and tests using the clean image out of the method timing. [LAPACK SVD guide](https://netlib.org/lapack/lug/node53.html)
+
+### Cost formulas if asked
+
+$H$ and $W$ are the image height and width. $b$ is the width of a block in the independent block baseline. In the grouped methods, $G$ is the number of reference patches, $N$ is the number of candidates checked per reference, $d=3p^2$ is the number of values in a patch, $K$ is the number of selected patches per group, and $r$ is the number of components kept.
+
+| Operation | Leading cost | How to explain it |
 | --- | --- | --- |
-| Global SVD | $O(3HW\min(H,W))$ | Three dense $H\times W$ decompositions |
-| Independent block SVD | $O(3HWb)$ | Roughly $HW/b^2$ blocks per channel, at $O(b^3)$ each |
-| Patch distances | $O(GNd)$ | $N$ distances of length $d$ per reference |
-| Neighbor selection | $O(GN\log N)$ if fully sorted | Use the cost of the selection algorithm actually implemented |
-| Grouped dense SVD | $O(GdK\min(d,K))$ | One dense $d\times K$ decomposition per reference |
-| Group reconstruction | $O(GdKr)$ | Multiply $d\times r$ and $r\times K$ factors |
-| Assembly and overlap averaging | $O(GdK+HW)$ | Read and accumulate patches, then normalize the image |
-| Gaussian pilot | $O(HW)$ at fixed support | Fixed filtering work per pixel |
+| Whole-channel SVD | $O(3HW\min(H,W))$ | One dense SVD per color channel |
+| Independent block SVD | $O(3HWb)$ | About $HW/b^2$ blocks per channel, at $O(b^3)$ per block |
+| Compare patches | $O(GNd)$ | For each reference, compare $d$ values at each of $N$ candidate locations |
+| Pick the closest patches | $O(GN\log N)$ if fully sorted | Sort the scores once per reference. Use the cost of your actual selection code |
+| Grouped dense SVD | $O(GdK\min(d,K))$ | One dense SVD of a $d\times K$ matrix per group |
+| Rebuild the group | $O(GdKr)$ | Multiply a $d\times r$ matrix by an $r\times K$ matrix for each group |
+| Read and average patches | $O(GdK+HW)$ | Read and add each patch, then normalize the estimates for each pixel |
+| Gaussian blur | $O(HW)$ for a fixed filter size | Do a fixed amount of work per pixel |
 
-The dense SVD runs before thresholding and still decomposes a matrix of the same size. A lower retained rank can reduce reconstruction work if only those components are multiplied. D also pays for the guide. Use stage timings to explain measured differences. Keep I/O, noise generation, scoring, and clean diagnostics outside the method timing. [LAPACK SVD guide](https://netlib.org/lapack/lug/node53.html)
+## 5. How this relates to other methods
 
-## 5. Related methods and the eigenvalue analogy
-
-- **Hessenberg or tridiagonal reduction.** Orthogonal similarity $Q^\top A Q$ preserves eigenvalues and creates an exact zero pattern in exact arithmetic. The pilot changes the patches entering the matrix and may change its spectrum. The shared idea is that a first stage may expose structure useful downstream. Dense SVD has its own singular-value-preserving bidiagonal reduction. [LAPACK eigenvalue example](https://netlib.org/lapack/lug/node70.html) · [LAPACK SVD guide](https://netlib.org/lapack/lug/node53.html)
-- **JPEG.** Baseline lossy JPEG uses a fixed $8\times8$ DCT and quantizes coefficients to compress the image. The grouped denoiser learns directions from each patch matrix and shrinks its singular values to estimate a clean image. [Wallace’s JPEG overview](https://web.stanford.edu/class/ee398a/handouts/papers/Wallace%20-%20JPEG%20-%201992.pdf)
-- **BM3D and WNNM.** BM3D's second stage matches on a basic estimate and uses it to inform collaborative Wiener filtering. WNNM exploits patch self-similarity via low-rank matrices and weights their singular values. The project isolates the effect of using a Gaussian pilot in the shared SVD pipeline. [Dabov et al.](https://webpages.tuni.fi/foi/GCF-BM3D/BM3D_TIP_2007.pdf) · [Gu et al.](https://www.cv-foundation.org/openaccess/content_cvpr_2014/html/Gu_Weighted_Nuclear_Norm_2014_CVPR_paper.html)
+- **Eigenvalue algorithms.** A Hessenberg or tridiagonal reduction creates zeros in a matrix while preserving its eigenvalues in exact arithmetic. Those zeros let the next step do less work. Blurring changes which patches enter our matrices. That can improve how well a few patterns describe each group. Dense SVD has its own separate reduction to bidiagonal form. [LAPACK eigenvalue example](https://netlib.org/lapack/lug/node70.html) · [LAPACK SVD guide](https://netlib.org/lapack/lug/node53.html)
+- **JPEG.** Baseline JPEG expresses each $8\times8$ block using fixed cosine patterns and rounds the resulting coefficients to compress the image. Our SVD finds patterns from the patches we selected, then reduces the strength of some of those patterns to remove noise. [Wallace’s JPEG overview](https://web.stanford.edu/class/ee398a/handouts/papers/Wallace%20-%20JPEG%20-%201992.pdf)
+- **BM3D.** BM3D uses a first denoised estimate to find matches and to guide the filtering in its second pass. We test the effect of changing just the image used to find matches, with the SVD and reconstruction steps held fixed. [Dabov et al.](https://webpages.tuni.fi/foi/GCF-BM3D/BM3D_TIP_2007.pdf)
+- **WNNM.** WNNM also stacks similar patches into a matrix and uses SVD. It uses different shrinkage amounts for different singular values and repeats the denoising process. This is the closest related work for Zain's SVD part. [Gu et al.](https://www.cv-foundation.org/openaccess/content_cvpr_2014/html/Gu_Weighted_Nuclear_Norm_2014_CVPR_paper.html)
 
 ## What to have ready Friday
 
-Bring two printed copies of exactly two pages, with both names and the date, to MD 327. The 15-minute interview checks both authors' understanding. Zain leads shrinkage, baselines, profiling, clean-group spectra, and complexity. Andrew leads the guide, matching, and aggregation. Each author should be able to explain the entire pipeline and describe their actual contributions. [Course brief](../projects.pdf) · [Team plan](../AM205_Refined_Proposal_and_Team_Plan.pdf)
+Bring **two printed copies of exactly two pages**, with both names and the date, to MD 327. The interview is 15 minutes. Both authors should be ready to explain the whole pipeline and describe what they actually did. Zain leads shrinkage, the SVD baselines, runtime measurements, and analysis of the clean patch groups. Andrew leads blurring, patch matching, and combining overlapping patches. [Course brief](../projects.pdf) · [Team plan](../AM205_Refined_Proposal_and_Team_Plan.pdf)
 
-Know what each setting controls and which values you have chosen so far. Practice explaining the paired comparison aloud. What changes between C and D? Why might the pilot help or hurt? How would clean-group rank error, PSNR, and stage timings help you interpret the outcome? If you have a completed run, use it as an example.
+Practice these answers aloud. If you have a completed run, use it as an example and say what is still preliminary.
+
+- What makes two patches similar, and what changes when you match after blurring?
+- What does a singular value measure? Why might shrinking it help, and when might it erase detail?
+- What would it mean if matching after blurring improved the clean-group error but barely changed PSNR?
+- Which step took the most time in your run? Which costs change when you add the blur?
