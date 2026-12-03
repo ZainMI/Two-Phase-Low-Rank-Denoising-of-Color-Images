@@ -83,12 +83,21 @@ $H$ and $W$ are the image height and width. $b$ is the width of a block in the i
 | Read and average patches | $O(GdK+HW)$ | Read and add each patch, then normalize the estimates for each pixel |
 | Gaussian blur | $O(HW)$ for a fixed filter size | Do a fixed amount of work per pixel |
 
-## 5. How this relates to other methods
+## 5. Give the project some context
 
-- **Eigenvalue algorithms.** A Hessenberg or tridiagonal reduction creates zeros in a matrix while preserving its eigenvalues in exact arithmetic. Those zeros let the next step do less work. Blurring changes which patches enter our matrices. That can improve how well a few patterns describe each group. Dense SVD has its own separate reduction to bidiagonal form. [LAPACK eigenvalue example](https://netlib.org/lapack/lug/node70.html) · [LAPACK SVD guide](https://netlib.org/lapack/lug/node53.html)
-- **JPEG.** Baseline JPEG expresses each $8\times8$ block using fixed cosine patterns and rounds the resulting coefficients to compress the image. Our SVD finds patterns from the patches we selected, then reduces the strength of some of those patterns to remove noise. [Wallace’s JPEG overview](https://web.stanford.edu/class/ee398a/handouts/papers/Wallace%20-%20JPEG%20-%201992.pdf)
-- **BM3D.** BM3D uses a first denoised estimate to find matches and to guide the filtering in its second pass. We test the effect of changing just the image used to find matches, with the SVD and reconstruction steps held fixed. [Dabov et al.](https://webpages.tuni.fi/foi/GCF-BM3D/BM3D_TIP_2007.pdf)
-- **WNNM.** WNNM also stacks similar patches into a matrix and uses SVD. It uses different shrinkage amounts for different singular values and repeats the denoising process. This is the closest related work for Zain's SVD part. [Gu et al.](https://www.cv-foundation.org/openaccess/content_cvpr_2014/html/Gu_Weighted_Nuclear_Norm_2014_CVPR_paper.html)
+**A short opening to practice.** Images often repeat the same edge or texture in different places. Non-local means uses that repetition to clean pixels. BM3D shows how a rough first estimate can help find the repeats. WNNM shows how to clean similar patches together with SVD. Our question is whether a simple blur helps us choose better patches when the SVD cleanup stays the same.
+
+| Reference | What to say if asked |
+| --- | --- |
+| **Non-local means (Buades, Coll, and Morel, 2005)** | To estimate a pixel, look at other pixels whose surrounding neighborhoods look similar, even if they are farther away. This explains why the repeated window edge can be more useful than the glass right beside it. [Original paper](https://doi.org/10.1109/CVPR.2005.38) |
+| **BM3D (Dabov et al., 2007)** | It finds matches on a first denoised image and uses that first estimate in the second pass's filter. We use a simple blur to choose locations and keep the SVD routine fixed, so we can measure what changing the matching image does by itself. [Section III, Step 2](https://webpages.tuni.fi/foi/GCF-BM3D/BM3D_TIP_2007.pdf#page=4) |
+| **WNNM (Gu et al., 2014)** | It turns similar patches into matrix columns and shrinks the singular values by different amounts. This is the closest reference for Zain's SVD part. [Section 3 and Algorithm 1](https://www.cv-foundation.org/openaccess/content_cvpr_2014/papers/Gu_Weighted_Nuclear_Norm_2014_CVPR_paper.pdf#page=5) |
+| **Color WNNM (Xu et al., 2017)** | It puts the red, green, and blue values of a patch into one column, as we do. Its handling of unequal noise across channels addresses a different setup from our equal-noise experiment. [Original paper](https://arxiv.org/abs/1705.09912) |
+
+**Two comparisons to have ready.**
+
+- **JPEG.** Baseline JPEG expresses each $8\times8$ block using fixed cosine patterns and rounds the coefficients to compress the image. Our SVD finds patterns from the selected patches and reduces the strength of some patterns to estimate a cleaner image. [Wallace’s JPEG overview](https://web.stanford.edu/class/ee398a/handouts/papers/Wallace%20-%20JPEG%20-%201992.pdf)
+- **Eigenvalue algorithms.** A Hessenberg or tridiagonal reduction creates zeros while preserving eigenvalues, and those zeros let the next step do less work. Our blur changes which patches enter the SVD. A group that can be described by fewer patterns may improve image quality, while the dense SVD still works on a matrix of the same size. [LAPACK eigenvalue example](https://netlib.org/lapack/lug/node70.html) · [LAPACK SVD guide](https://netlib.org/lapack/lug/node53.html)
 
 ## What to have ready Friday
 
