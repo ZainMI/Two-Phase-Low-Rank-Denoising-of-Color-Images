@@ -1,8 +1,35 @@
 # MATLAB implementation map
 
-Open the linked MATLAB starter files below for suggested inputs, outputs, and checks. Each file contains comments for the assigned author to work from. Confirm the interfaces together before wiring up the experiment.
+From the repository root in MATLAB, run the entire experiment through one entry point.
 
-| Proposed file | Lead | Responsibility |
+```matlab
+addpath('matlab')
+results = run_experiment();
+```
+
+The default uses development images in `data/dev/`. With an empty development folder it runs a labeled synthetic smoke case. For held-out data, place the prepared images in `data/test/` and run:
+
+```matlab
+results = run_experiment(experiment_config('test'));
+```
+
+Run the three bundled photographs at all three noise levels and three seeds:
+
+```matlab
+results = run_experiment(experiment_config('photos'));
+```
+
+The photo configuration loads the prepared inputs under `figures/window-demo/photos/` and writes to `results/photos/`.
+
+For the 15-setting sensitivity experiment and MATLAB figures, use
+`run_photo_sweep` followed by `plot_photo_sweep`. See the
+[sweep protocol](../docs/EXPERIMENT_PLAN.md#matlab-photograph-sweep) for the
+factor levels and output files. The sweep and figure export were configured for
+MATLAB R2026b.
+
+To change a setting, edit the configuration before passing it to `run_experiment`. The driver finds BMP, JPEG, PNG, and TIFF files, or accepts explicit paths in `config.imagePaths`. It writes `scores.csv`, `paired.csv`, and `experiment.mat` under the configured output directory. The MAT file includes selected outputs and clean-group diagnostics for the cases in `config.diagnosticCases`. By default these are sampled from the first case. The paired CSV includes PSNR and timing differences, the modeled Gaussian-filter operation count, and the change in mean retained rank.
+
+| File | Lead | Responsibility |
 | --- | --- | --- |
 | [`run_experiment.m`](run_experiment.m) | Joint | Load a saved configuration, generate one shared noisy input per case, call A–E, and save scores, timings and image IDs. |
 | [`experiment_config.m`](experiment_config.m) | Joint | Store manifests, noise levels and seeds, patch settings, shrinkage parameters, and output paths. |
@@ -15,12 +42,14 @@ Open the linked MATLAB starter files below for suggested inputs, outputs, and ch
 | [`aggregate_patches.m`](aggregate_patches.m) | Andrew | Accumulate one group’s patch estimates and weights at their original locations. The grouped driver normalizes after the final group. |
 | [`clean_group_diagnostics.m`](clean_group_diagnostics.m) | Zain | Use the saved C/D groups and clean image to compute spectra and rank-r errors outside the denoising pipeline. |
 
-## Shared conventions to confirm
+## Implementation choices
 
-- Use one scale throughout. Suggested convention is double RGB with clean values in [0, 1], so a noise SD of 25 becomes 25/255. Keep the noisy input unclipped within the pipeline.
-- Group coordinates are MATLAB 1-based row and column indices for patch top-left corners. Each joint RGB patch is one column of length 3p². Use the same reshape order for extraction and reconstruction.
-- Define reference and candidate strides, search-window bounds, how K is handled near borders, and the aggregation weights. Verify that every pixel has positive weight. Ensure C and D use the same candidate coordinates and group-size policy.
-- Record the MATLAB release and required toolboxes. Verify economy SVD behavior for both tall and wide matrices. [MathWorks SVD documentation](https://www.mathworks.com/help/matlab/ref/double.svd.html)
+- Clean inputs are RGB doubles in [0, 1]. The driver divides noise standard deviations by 255 and applies independent Gaussian noise with one shared draw per case. Clipping is applied during scoring. Image dimensions are preserved.
+- Patch coordinates are 1-based top-left row and column indices. RGB patch columns follow MATLAB's column-major order. Reference coordinates include the last legal position on each axis. Matching compares squared RGB distances in a bounded grid centered on each reference. Each group includes its reference, and remaining ties resolve by row then column. Groups can be smaller near borders.
+- The guide uses replicate padding and two one-dimensional Gaussian passes. The default is a five-tap filter with standard deviation 1 pixel. Grouped SVD uses uniform overlap averaging.
+- Every singular value in a group uses the cutoff `thresholdScale * noiseSD * (sqrt(rows) + sqrt(cols))`. The default multiplier of 0.6 is a starting value for development tuning. Set `settings.threshold = 0` to check reconstruction without shrinkage.
+- Stage timings are in seconds. The guided method includes guide construction and reuses that same guide for the blur-only result. The held-out configuration takes the median of three measurements per case.
+- The A–E pipeline uses base MATLAB (R2017a or later). The defaults are starting points for development. Freeze the tested settings and document the image manifest before the final runs.
 
 ## Checks before the batch run
 

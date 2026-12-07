@@ -1,5 +1,117 @@
 # Experiment protocol
 
+## MATLAB photograph sweep
+
+Run from the repository root in MATLAB:
+
+```matlab
+addpath('matlab')
+run_photo_sweep
+plot_photo_sweep
+```
+
+The sweep uses three prepared 192 × 144 RGB photographs (flower, portrait, temple), three additive Gaussian noise standard deviations (10, 25, 50 on the 0–255 scale), and three seeds (1, 2, 3). See the [photograph provenance](../figures/window-demo/README.md). Each image, noise SD, and seed identifies one of 27 paired cases. The MATLAB Twister generator is reset per case and every setting uses the same noise draw for the same case. Noise enters the processing pipeline unclipped. Clip all methods to [0, 1] for RGB PSNR scoring against the clean image.
+
+| Factor | Values |
+| --- | --- |
+| Search radius (pixels) | 6, 10, 14 |
+| Gaussian standard deviation / full filter width (pixels) | 0.6 / 5, 1 / 3, 1 / 5, 1 / 9, 1.6 / 5 |
+| Fixed settings | 8 × 8 RGB patches, reference stride 4, candidate stride 2, up to 32 patches per group, shrinkage scale 0.6, uniform averaging |
+
+Cross all 3 radii with all 5 blur settings for 405 paired setting-case evaluations. The settings isolate blur width at sigma 1 and sigma at width 5. A radius of 6 can also produce fewer than 32 eligible patches near the borders, so its effect can include smaller groups. In each paired test, direct and guided grouped SVD use the same search geometry and SVD settings. The matching image is the only difference. Global SVD, block SVD, blur alone, and the noisy input provide context. The original defaults (radius 10, sigma 1, width 5) are the reference setting. The three photographs form an exploratory benchmark since they were previously used in development. Treat the sweep as a sensitivity study and validate any setting chosen from it on new images before generalizing.
+
+Each setting saves method-level scores, paired differences, and a MAT file under `results/photo-sweep/`. Pair every comparison by image, noise SD, and seed. Report averages by noise and setting over nine pairs and use the image-level spread to show variation. The 405 rows reuse the same 27 noisy cases and are not 405 independent replicates. The clean-group diagnostic samples the same 32 reference locations for each method and compares relative best rank-1, 2, 4, and 8 Frobenius errors. A lower error suggests more compressible groups. PSNR separately measures reconstruction quality. The settings can run in independent MATLAB workers. Since the execution used concurrent workers, the raw timings are useful for debugging only.
+
+The plotting command combines the completed cases into `all-scores.csv`, `all-paired.csv`, and `summary.csv`. It exports a paired PSNR heatmap, per-image PSNR and rank-4 changes at the reference setting, and aligned reconstructions and close-ups at noise SD 25 and seed 1. Each is saved as PNG, PDF, SVG, and an editable MATLAB FIG. Each 40 × 40 close-up is chosen by maximum edge energy in the clean grayscale image, computed as the summed squared horizontal and vertical forward differences in the crop. This fixes crop selection independently of the denoising results. The prepared inputs are reused as stored so this MATLAB workflow requires no Python.
+
+The paper reports the flower and temple subset. To reproduce its sweep tables and figures from the existing MATLAB runs, use `addpath('matlab'); plot_photo_sweep([], {'flower.png', 'temple.png'})`. The subset saves to `results/photo-sweep/flower-temple/` and covers 18 noisy inputs reused across 15 settings (270 paired evaluations). At the reference setting, guided matching improves 4 of 18 cases and changes mean PSNR by −0.01454 dB. The largest mean gain is +0.01753 dB at noise SD 50, radius 14, Gaussian SD 0.6, and width 5. The largest mean loss is −0.05655 dB at noise SD 50, radius 10, Gaussian SD 1.6, and width 5.
+
+### Lighter-blur follow-up at noise SD 50
+
+Run `addpath('matlab'); run_light_blur_sweep` after the photograph sweep. This follow-up keeps filter width at 5 pixels and reuses the six high-noise inputs from the flower and temple (seeds 1–3). It tests Gaussian SDs of 0.25, 0.35, 0.45, and 0.55 pixels at search radii 10 and 14 and includes the saved SD 0.6 and 1.0 settings for comparison. The script verifies each rerun's direct PSNR against the saved direct score for the same input and radius before summarizing guided-minus-direct PSNR.
+
+Gaussian SD 0.45 gives the largest mean gain at both radii: +0.015 dB at radius 10 and +0.027 dB at radius 14. All six cases improve at each radius. At radius 14 the six gains range from +0.020 to +0.031 dB. Gaussian SD 0.25 is effectively tied with direct matching. This follow-up tunes the guide on the same cases used in the initial sweep.
+
+[Summary CSV](../results/photo-sweep/light-blur/summary.csv) · [Paired scores](../results/photo-sweep/light-blur/pairs.csv) · [Figure](../results/photo-sweep/light-blur/light-blur-sweep.png) · [Editable MATLAB figure](../results/photo-sweep/light-blur/light-blur-sweep.fig)
+
+### Larger search radii
+
+Run `addpath('matlab'); run_larger_radius_comparison` after the lighter-blur follow-up. At noise SD 50, Gaussian SD 0.45, and width 5, it compares radii 18 and 22 with the saved radii 10 and 14 on the same six inputs. Both methods search the same radius within each comparison. Radius 22 gave the highest mean PSNR for both methods and the largest guided-minus-direct gain (+0.040 dB), compared with +0.034 dB at radius 18 and +0.027 dB at radius 14. At a two-pixel candidate stride, a reference patch far from the border has 529 candidates at radius 22 versus 225 at radius 14, including the reference itself. This comparison holds the Gaussian settings fixed.
+
+[Summary CSV](../results/photo-sweep/light-blur/larger-radii/summary.csv) · [Paired scores](../results/photo-sweep/light-blur/larger-radii/pairs.csv)
+
+To edit a figure in MATLAB, open its FIG file, for example
+`openfig('results/photo-sweep/figures/psnr-sweep.fig', 'visible')`. The FIG files
+contain their plotted values and image panels. The SVGs can be edited in a
+vector editor, where the photo panels remain raster images. To create new plots
+from the existing data, use the CSVs or the saved MAT files. Running
+`plot_photo_sweep` again reads the saved MAT files and regenerates the figures
+without denoising the images again. Save manual edits under a new name before
+re-exporting.
+
+The run used MATLAB R2026b Update 3 on Windows with `-singleCompThread` per MATLAB process. Each setting resumes from its saved MAT file. To recompute with changed inputs or code, pass a new output directory to both functions.
+
+### Reference setting results
+
+| Noise SD (0–255) | Mean guided minus direct PSNR (dB) | Guided wins / pairs |
+| ---: | ---: | ---: |
+| 10 | −0.0019 | 3 / 9 |
+| 25 | −0.0217 | 1 / 9 |
+| 50 | −0.0300 | 0 / 9 |
+| All | −0.0179 | 4 / 27 |
+
+Each noise level averages the same three photographs and three seeds. A win means a paired gain greater than 0.000000001 dB, allowing for floating-point ties. The reference setting did not improve mean PSNR in this sample.
+
+Across the 45 noise-by-setting cells, 12 improved mean PSNR. The largest cell mean gain was +0.0135 dB (SD 50, search radius 14, blur sigma 0.6, width 5), and all nine pairs in that cell improved. At that same noise level, radius, and width, increasing sigma to 1.6 gave the largest mean loss, −0.0625 dB, with all nine pairs worsening. The stronger blur also reduced mean clean rank-4 error by 0.00219, so more compressible clean groups did not reliably translate to better image reconstruction. These extremes describe the settings searched on the three photographs.
+
+[PSNR sweep](../results/photo-sweep/figures/psnr-sweep.pdf) ·
+[Paired PSNR and clean-group error](../results/photo-sweep/figures/anchor-pairs.pdf) ·
+[Reconstructions](../results/photo-sweep/figures/reconstructions.pdf) ·
+[Aligned close-ups](../results/photo-sweep/figures/detail-crops.pdf) ·
+[Summary CSV](../results/photo-sweep/summary.csv)
+
+### Boxed tower close-up
+
+The rectangular crop of the saved temple image covers rows 11–130 and columns 9–115 (one-based, inclusive). It contains 12,840 pixels. At noise SD 25 and seed 1 (search radius 10, blur sigma 1, width 5), direct SVD scores 24.864 dB and guided SVD scores 24.876 dB over the same clipped RGB crop, a gain of 0.012 dB. The whole-image difference is −0.0006 dB. The crop is illustrative and was chosen after inspecting the reconstructions. To remake the figure and scores from the saved experiment, run `addpath('matlab'); plot_temple_tower_closeup` from the repository root.
+
+[Tower close-up](../results/photo-sweep/temple-tower-closeup.png) ·
+[Editable MATLAB figure](../results/photo-sweep/temple-tower-closeup.fig) ·
+[Binary mask](../results/photo-sweep/temple-tower-box-mask.png) ·
+[Regional and whole-image PSNR](../results/photo-sweep/temple-tower-box-psnr.csv)
+
+### Dense texture comparison
+
+Run `addpath('matlab'); run_texture_comparison` from the repository root. The inputs are [Kodak 01 and 13](https://www.r0k.us/graphics/kodak/), the existing flower photo, and the synthetic tile pattern. The Kodak photographs are additional examples outside the earlier sweep. Use a native-resolution center crop of 192 × 144 for every input to avoid resampling texture. Apply the reference denoiser settings to each clean image at noise SD 25 and 50 with seeds 1–3.
+
+Choose one 40 × 40 region per image before adding noise. First compute the grayscale residual from a 5 × 5 box average, square it, and cap the squared residuals at their 95th percentile so isolated high-contrast edges have less influence. Take the 40 × 40 square with the largest sum of capped residuals. Hold it fixed for that image across methods, noise levels, and seeds. Compute PSNR over the clipped RGB values in the square and over the full input separately.
+
+The driver saves the inputs, paired regional and whole-image PSNRs, the region coordinates, a summary across the three seeds, and a visual comparison at SD 50 and seed 1 in `results/texture-comparison/`. The figures are saved as PNG, PDF, SVG, and editable MATLAB FIG.
+
+| Image | SD 25 crop / whole change (dB) | SD 50 crop / whole change (dB) |
+| --- | ---: | ---: |
+| Stone wall (Kodak 01) | −0.021 / −0.016 | −0.042 / −0.038 |
+| Rocky stream (Kodak 13) | +0.108 / +0.053 | +0.084 / −0.002 |
+| Flower | +0.012 / −0.029 | +0.028 / −0.052 |
+| Synthetic tiles | +0.099 / +0.088 | +0.174 / +0.108 |
+
+Changes are Gaussian-guided minus direct PSNR, averaged over three paired seeds. The guide improved the Kodak 13 and tile regions in all six cases per image, and the Kodak 01 region lost PSNR in all six. At SD 50, Kodak 13 gained 0.084 dB in its selected region while the whole crop was essentially tied. Dense texture alone did not predict the effect of the guide.
+
+[Close-up comparison](../results/texture-comparison/texture-comparison.png) ·
+[Editable MATLAB figure](../results/texture-comparison/texture-comparison.fig) ·
+[Per-seed scores](../results/texture-comparison/texture-pairs.csv)
+
+The paper illustrates noise SD 25 because this was the larger mean regional gain of the two tested levels for the rocky stream. Both levels remain in the quantitative comparison. To regenerate the paper's close-up figure from saved outputs, use `d = fullfile('results','texture-comparison'); a = load(fullfile(d,'experiment.mat'),'results'); p = readtable(fullfile(d,'texture-pairs.csv'),'TextType','string'); plot_texture_crops(a.results,p,25,d)` after adding `matlab` to the path.
+
+### Which patches did the methods choose?
+
+Run `addpath('matlab'); compare_texture_matches` after the texture experiment. It reruns only patch selection on the saved noisy inputs and checks the stored reference group's selections for each case. For each reference patch fully inside the fixed texture square, it measures the average clean RGB squared error of the selected neighbors against the clean reference. It excludes the reference itself and allows neighbors anywhere inside the original search window. It also reports shared selected locations, clean rank-4 error, and noise alignment. Noise alignment is the mean product of corresponding noise values in the reference and neighbor after dividing each by the input noise SD. Positive values indicate that the selected patches tend to repeat the reference's noise.
+
+At noise SD 25, guided matching increased mean clean-match MSE by 10.7% for the rocky stream and 6.4% for the stone wall. Crop PSNR changed by +0.108 and −0.021 dB, respectively. The guide reduced noise alignment in all eight image-by-noise averages. Lower noise alignment alone did not guarantee better denoising, and clean-match error alone did not explain the stream's gain. The example figure uses the reference nearest each crop center and shows the first three selected neighbors at SD 25 for a representative draw.
+
+Run `compare_crop_reconstruction_errors` to check why the SD 25 wall and stream crop errors moved in opposite directions. For each method, keep the matched coordinates and the original shrinkage cutoff fixed and rebuild once with clean pixels. The actual reconstruction error is the sum of the error with clean input and the change caused by replacing clean pixels with noisy pixels. Its MSE is the sum of the two squared terms and twice their mean product, after clipping each reconstruction. Averaged over the three draws on the 0–255 scale, the stream's clean-input term fell from 363.80 to 340.15 and the other terms together rose by 13.40. For the wall, the clean-input term fell by 3.70 and the other terms rose by 4.78. This check covers every group contributing to each crop.
+
+[Summary](../results/texture-comparison/patch-matches/summary.csv) · [Selected patch coordinates and clean errors](../results/texture-comparison/patch-matches/selected-patches.csv) · [Example rankings](../results/texture-comparison/patch-matches/example-rankings.csv) · [Crop-error terms](../results/texture-comparison/patch-matches/crop-error-summary.csv) · [Example matches](../results/texture-comparison/patch-matches/match-examples.png)
+
 ## Methods and controls
 
 | ID | Method | Procedure |

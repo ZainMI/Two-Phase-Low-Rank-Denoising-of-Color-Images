@@ -8,7 +8,8 @@ Does a cheap pilot image improve RGB patch matching enough to justify its cost i
 | --- | --- |
 | [Zain's checklist](docs/ZAIN_CHECKLIST.md) | Owned tasks and checkpoints through submission |
 | [Andrew's checklist](docs/ANDREW_CHECKLIST.md) | Guide, patch matching, reconstruction, and visual results |
-| [MATLAB starter files](matlab/README.md) | File ownership, suggested interfaces, and correctness checks |
+| [MATLAB experiment](matlab/README.md) | How to run the experiment, file ownership, and correctness checks |
+| [MATLAB photograph sweep](docs/EXPERIMENT_PLAN.md#matlab-photograph-sweep) | Paired design, noise and filter settings, figures, and reproducibility |
 | [Experiment protocol](docs/EXPERIMENT_PLAN.md) | Methods A–E, reproducibility, outputs and timing |
 | [Image manifest](data/README.md) | Development and evaluation split, provenance and preprocessing |
 | [Reading list](docs/REFERENCES.md) | JPEG, BM3D, WNNM, SVD and the eigenvalue analogy |
