@@ -83,7 +83,7 @@ function plot_photo_sweep(inputDir, imageIDs)
     radii = unique(radius);
     noises = unique(noise);
     guides = [0.6, 5; 1, 3; 1, 5; 1, 9; 1.6, 5];
-    guideLabels = compose('%.1f / %d px', guides(:,1), guides(:,2));
+    guideLabels = compose('%.1f / %d', guides(:,1), guides(:,2));
     fig = figure('Visible', 'off', 'Position', [50 50 1120 480], 'Color', 'w');
     theme(fig, 'light');
     layout = tiledlayout(fig, 1, 3, 'Padding', 'compact');
@@ -104,9 +104,9 @@ function plot_photo_sweep(inputDir, imageIDs)
         ax.XTickLabelRotation = 28;
         ax.YTick = 1:numel(radii);
         ax.YTickLabel = compose('%d', radii);
-        xlabel(ax, 'Gaussian sigma / width');
+        xlabel(ax, 'Blur SD / filter width (px)');
         ylabel(ax, 'Search radius (px)');
-        title(ax, sprintf('Noise SD %d / 255', noises(j)));
+        title(ax, sprintf('Noise SD %d (0–255 scale)', noises(j)));
         for r = 1:numel(radii)
             for g = 1:size(guides, 1)
                 value = values(r,g);
@@ -123,7 +123,7 @@ function plot_photo_sweep(inputDir, imageIDs)
     colormap(fig, colors);
     cb = colorbar(ax);
     cb.Label.String = 'Guided minus direct PSNR (dB)';
-    title(layout, sprintf('Mean paired change across %d photos and %d seeds', imageCount, seedCount));
+    title(layout, sprintf('Mean paired change across %d photos and %d noise draws', imageCount, seedCount));
     save_figure(fig, outputDir, 'psnr-sweep');
 
     anchorMask = cases.SearchRadius == 10 & cases.BlurSigma == 1 & cases.BlurWidth == 5;
@@ -150,7 +150,7 @@ function plot_photo_sweep(inputDir, imageIDs)
         legend(ax, 'Location', 'best');
         grid(ax, 'on');
     end
-    title(layout, 'Guided minus direct at radius 10, sigma 1, width 5');
+    title(layout, 'Search radius 10 px, blur SD 1 px, filter width 5 px');
     save_figure(fig, outputDir, 'anchor-pairs');
 
     anchor.scores = anchor.scores(ismember(anchor.scores.ImageID, unique(cases.ImageID)), :);
@@ -181,7 +181,7 @@ function plot_photo_sweep(inputDir, imageIDs)
             title(ax, caption);
         end
     end
-    title(layout, 'Photograph reconstructions at SD 25, seed 1');
+    title(layout, 'Photograph reconstructions at noise SD 25');
     save_figure(fig, outputDir, 'reconstructions');
 
     fig = figure('Visible', 'off', 'Position', [50 50 880 230*imageCount], 'Color', 'w');

@@ -40,6 +40,10 @@ Run `addpath('matlab'); run_larger_radius_comparison` after the lighter-blur fol
 
 [Summary CSV](../results/photo-sweep/light-blur/larger-radii/summary.csv) · [Paired scores](../results/photo-sweep/light-blur/larger-radii/pairs.csv)
 
+Run `run_full_search_comparison` to extend the same comparison from radius 22 to 64 and 184. On the 192 × 144 images, radius 184 covers the entire image on the existing two-pixel candidate grid. The script checks the noisy scores against the saved radius-22 inputs. Mean whole-image PSNR for direct/guided matching was 22.828/22.868 dB at radius 22, 22.861/22.938 dB at radius 64, and 22.866/22.957 dB at full search. Guided matching beat direct matching on all six inputs at each radius. In the separate single-threaded `benchmark_search_radii` run on the flower, the median guided runtime increased from 9.37 seconds at radius 64 to 22.80 seconds at full search.
+
+[Full-search summary](../results/photo-sweep/light-blur/larger-radii/full-search/summary.csv) · [Full-search paired scores](../results/photo-sweep/light-blur/larger-radii/full-search/pairs.csv) · [Separate timing benchmark](../results/search-radius-timing/summary.csv)
+
 To edit a figure in MATLAB, open its FIG file, for example
 `openfig('results/photo-sweep/figures/psnr-sweep.fig', 'visible')`. The FIG files
 contain their plotted values and image panels. The SVGs can be edited in a

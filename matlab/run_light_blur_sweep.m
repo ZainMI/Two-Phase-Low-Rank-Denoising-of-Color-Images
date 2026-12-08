@@ -76,9 +76,9 @@ function run_light_blur_sweep()
     end
     yline(ax, 0, ':', 'HandleVisibility', 'off');
     grid(ax, 'on');
-    xlabel(ax, 'Gaussian standard deviation (px)');
+    xlabel(ax, 'Blur SD (px)');
     ylabel(ax, 'Mean guided minus direct PSNR (dB)');
-    title(ax, 'Flower and temple at noise SD 50, filter width 5');
+    title(ax, 'Noise SD 50 (0–255 scale), filter width 5 px');
     legend(ax, 'Location', 'southwest');
     basePath = fullfile(outputDir, 'light-blur-sweep');
     savefig(fig, [basePath '.fig']);
