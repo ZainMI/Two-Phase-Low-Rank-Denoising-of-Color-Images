@@ -1,13 +1,23 @@
-function plot_texture_crops(results, pairs, noiseSD, outputDir)
+function plot_texture_crops(results, pairs, noiseSD, outputDir, imageIDs)
 %PLOT_TEXTURE_CROPS Show representative aligned crops from saved results.
 
     names = {'Stone wall', 'Rocky stream', 'Flower', 'Synthetic tiles'};
     ids = ["kodim01.png", "kodim13.png", "flower.png", "tiles.png"];
+    baseName = sprintf('texture-closeups-sd%d', noiseSD);
+    if nargin >= 5
+        imageIDs = string(imageIDs);
+        [known, order] = ismember(imageIDs, ids);
+        assert(~isempty(imageIDs) && all(known(:)), 'Unknown texture image requested.');
+        ids = ids(order);
+        names = names(order);
+        baseName = sprintf('%s-%s', baseName, strjoin(erase(ids, '.png'), '-'));
+    end
     headers = {'', 'Clean', 'Noisy', 'Direct', 'Guided'};
-    fig = figure('Visible', 'off', 'Position', [70 70 1220 910], 'Color', 'w');
+    nImages = numel(ids);
+    fig = figure('Visible', 'off', 'Position', [70 70 1220 220*nImages+30], 'Color', 'w');
     theme(fig, 'light');
-    layout = tiledlayout(fig, 4, 5, 'Padding', 'compact', 'TileSpacing', 'compact');
-    for j = 1:numel(ids)
+    layout = tiledlayout(fig, nImages, 5, 'Padding', 'compact', 'TileSpacing', 'compact');
+    for j = 1:nImages
         row = pairs(pairs.ImageID == ids(j) & pairs.NoiseSD255 == noiseSD & pairs.Seed == 1, :);
         source = results.paired.ImageID == ids(j) & results.paired.NoiseSD255 == noiseSD & ...
             results.paired.Seed == 1;
@@ -37,7 +47,7 @@ function plot_texture_crops(results, pairs, noiseSD, outputDir)
             end
         end
     end
-    basePath = fullfile(outputDir, sprintf('texture-closeups-sd%d', noiseSD));
+    basePath = fullfile(outputDir, baseName);
     savefig(fig, [basePath '.fig']);
     exportgraphics(fig, [basePath '.png'], 'Resolution', 180);
     exportgraphics(fig, [basePath '.pdf']);
